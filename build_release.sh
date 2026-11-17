@@ -17,8 +17,13 @@ else
 	V="v$1"
 fi
 
-# use current directory name as project name
-PROJECTNAME=$(basename "$(pwd)")
+# Project name (prefix of the asset names): the name of the git repository (last part of the origin URL, without .git),
+# so a checkout reached through a symlink or kept in a differently named directory still gives the same asset names
+# (the deployments download <repo>_<version>_linux-amd64). Without an origin: the real directory name (symlinks resolved).
+PROJECTNAME=$(git remote get-url origin 2>/dev/null | sed -E 's#/+$##; s#\.git$##; s#.*[/:]##' || true)
+if [ -z "${PROJECTNAME}" ]; then
+	PROJECTNAME=$(basename "$(pwd -P)")
+fi
 UPX=$(which upx)
 UPX_COMPRESSION_LEVEL=5
 BUILDTIME=$(date -u '+%Y-%m-%d_%H:%M:%S')

@@ -141,7 +141,7 @@ BUILD_WINDOWS=false
 
 ## Output Structure
 
-Built binaries are placed in the `build/` directory with naming convention:
+Built binaries are placed in the `build/` directory with naming convention (`projectname` is the name of the git repository, the last part of the `origin` URL without `.git`, so a checkout behind a symlink or in a differently named directory gives the same names; without an `origin` it is the real directory name):
 ```
 build/
 ├── projectname_v1.0.0_linux-amd64
