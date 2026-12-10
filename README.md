@@ -101,6 +101,9 @@ BUILD_LINUX=true
 BUILD_MACOS_AMD64=false
 BUILD_MACOS_ARM64=true
 BUILD_WINDOWS=true
+# optional
+MAIN_PACKAGE=./cmd/server
+PRE_BUILD_CMD="make generate"
 ```
 
 If no `.build.cfg` file exists, all platforms are built by default.
@@ -121,23 +124,26 @@ BUILD_WINDOWS=false
 - `BUILD_MACOS_AMD64`: macOS Intel builds
 - `BUILD_MACOS_ARM64`: macOS Apple Silicon builds  
 - `BUILD_WINDOWS`: Windows AMD64 builds
+- `MAIN_PACKAGE`: package to build (default: the repository root, or the first `main.go` found when the root has no Go files)
+- `PRE_BUILD_CMD`: command run with `bash -c` before the tests and the builds, e.g. code generation whose output is not committed (templ, sqlc, CSS); the release stops if it fails
 
 ## How It Works
 
-1. **Testing**: Runs `go test -v ./...` to ensure code quality
-2. **Platform Detection**: Auto-detects repository details from git remote
-3. **Build Configuration**: Reads `.build.cfg` or uses defaults
-4. **Cross Compilation**: Builds binaries for specified platforms with:
+1. **Build Configuration**: Reads `.build.cfg` or uses defaults
+2. **Pre-build command**: Runs `PRE_BUILD_CMD` if set
+3. **Testing**: Runs `go test -v ./...` to ensure code quality
+4. **Platform Detection**: Auto-detects repository details from git remote
+5. **Cross Compilation**: Builds binaries for specified platforms with:
    - Static linking (`CGO_ENABLED=0`)
    - Build time and version embedding
    - Binary stripping (`-s -w`)
-5. **Compression**: Applies UPX compression if available
-6. **Git Operations**: Creates and pushes git tags
-7. **Release Creation**: 
+6. **Compression**: Applies UPX compression if available
+7. **Git Operations**: Creates and pushes git tags
+8. **Release Creation**: 
    - GitHub repositories: Uses GitHub CLI to create releases
    - Gitea repositories: Uses API calls to create releases
    - Release text (both): the `CHANGELOG.md` section for the version, if there is one. Headings like `## [1.0.0]`, `## v1.0.0 (2026-10-01)` and `## 1.0.0` match; the section ends at the next `## ` heading. Without one the text is `Release vX.Y.Z`.
-8. **Asset Upload**: Uploads all built binaries as release assets
+9. **Asset Upload**: Uploads all built binaries as release assets
 
 ## Output Structure
 

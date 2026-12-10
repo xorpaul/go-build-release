@@ -2,9 +2,6 @@
 set -euo pipefail
 rm build/* || true
 
-echo "Starting tests..."
-go test -v ./...
-
 export CGO_ENABLED=0
 if [ $# -eq 0 ]; then
 	echo "Error: version parameter is required (e.g., 1.0.0)" >&2
@@ -47,6 +44,7 @@ if [ -f ".build.cfg" ]; then
 
 	# Source the config file
 	source .build.cfg
+	echo "  Pre-build command: ${PRE_BUILD_CMD:-none}"
 
 	echo "Build configuration:"
 	echo "  Linux AMD64: $BUILD_LINUX"
@@ -56,6 +54,16 @@ if [ -f ".build.cfg" ]; then
 else
 	echo "No .build.cfg found, building for all platforms"
 fi
+
+# Optional PRE_BUILD_CMD from .build.cfg: runs before the tests and the builds, e.g. code generation
+# (templ, sqlc, CSS) whose output is not committed.
+if [ -n "${PRE_BUILD_CMD:-}" ]; then
+	echo "Running pre-build command: ${PRE_BUILD_CMD}"
+	bash -c "${PRE_BUILD_CMD}"
+fi
+
+echo "Starting tests..."
+go test -v ./...
 
 # Auto-detect main package when root has no Go files (cmd/<name>/ project layout)
 if [ "$MAIN_PACKAGE" = "." ] && [ -z "$(ls *.go 2>/dev/null)" ]; then
