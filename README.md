@@ -89,7 +89,10 @@ Examples:
 ```bash
 ./build_release.sh 1.0.0    # Creates tag v1.0.0
 ./build_release.sh v2.1.3   # Creates tag v2.1.3 (v prefix optional)
+./build_release.sh          # Uses the newest version heading of CHANGELOG.md
 ```
+
+Without an argument the version is taken from the newest `## [vX.Y.Z]` (or `## [X.Y.Z]`, `## vX.Y.Z`) heading of `CHANGELOG.md`. The script stops if there is no `CHANGELOG.md`, if the newest section is still `[Unreleased]`, or if the tag for that version already exists (pass the version explicitly to rebuild an existing release).
 
 ### Build Configuration
 

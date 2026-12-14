@@ -4,8 +4,29 @@ rm build/* || true
 
 export CGO_ENABLED=0
 if [ $# -eq 0 ]; then
-	echo "Error: version parameter is required (e.g., 1.0.0)" >&2
-	exit 1
+	# No version given: take the newest release heading of CHANGELOG.md (Keep a Changelog,
+	# "## [vX.Y.Z] - date", "## [X.Y.Z]" or "## vX.Y.Z"). Refuse when the newest section is still
+	# [Unreleased] or when its tag already exists, so a forgotten version bump does not rebuild an old release.
+	if [ ! -f "CHANGELOG.md" ]; then
+		echo "Error: version parameter is required (e.g., 1.0.0), no CHANGELOG.md to detect it from" >&2
+		exit 1
+	fi
+	TOP_HEADING=$(grep -m1 -E '^## ' CHANGELOG.md || true)
+	if echo "${TOP_HEADING}" | grep -qiE '^## \[?unreleased'; then
+		echo "Error: the newest CHANGELOG.md section is [Unreleased]; rename it to the release version or pass the version (e.g., 1.0.0)" >&2
+		exit 1
+	fi
+	DETECTED=$(echo "${TOP_HEADING}" | sed -nE 's/^## \[?v?([0-9]+\.[0-9]+\.[0-9]+[^] [:space:]]*)\]?.*/\1/p')
+	if [ -z "${DETECTED}" ]; then
+		echo "Error: no version found in the newest CHANGELOG.md heading '${TOP_HEADING}'; pass the version (e.g., 1.0.0)" >&2
+		exit 1
+	fi
+	if git rev-parse -q --verify "refs/tags/v${DETECTED}" >/dev/null; then
+		echo "Error: tag v${DETECTED} from CHANGELOG.md already exists; add a new CHANGELOG.md section, or pass v${DETECTED} explicitly to rebuild it" >&2
+		exit 1
+	fi
+	echo "No version given, using v${DETECTED} from CHANGELOG.md"
+	set -- "${DETECTED}"
 fi
 
 if [[ "$1" == v* ]]; then
