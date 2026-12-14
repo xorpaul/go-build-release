@@ -129,6 +129,7 @@ BUILD_WINDOWS=false
 - `BUILD_WINDOWS`: Windows AMD64 builds
 - `MAIN_PACKAGE`: package to build (default: the repository root, or the first `main.go` found when the root has no Go files)
 - `PRE_BUILD_CMD`: command run with `bash -c` before the tests and the builds, e.g. code generation whose output is not committed (templ, sqlc, CSS); the release stops if it fails
+- `USE_UPX`: `false` skips the UPX compression (default `true`, used when `upx` is installed). Also settable in the environment, or with `NO_UPX=1 ./go-build-release/build_release.sh`. Turn it off for binaries run by a systemd unit with `MemoryDenyWriteExecute=yes`: a UPX binary unpacks itself into writable and executable memory, which that setting forbids, so the process dies with SIGSEGV (core dump, no output) before it starts.
 
 ## How It Works
 
@@ -140,7 +141,7 @@ BUILD_WINDOWS=false
    - Static linking (`CGO_ENABLED=0`)
    - Build time and version embedding
    - Binary stripping (`-s -w`)
-6. **Compression**: Applies UPX compression if available
+6. **Compression**: Applies UPX compression if available, unless `USE_UPX=false` or `NO_UPX=1`
 7. **Git Operations**: Creates and pushes git tags
 8. **Release Creation**: 
    - GitHub repositories: Uses GitHub CLI to create releases

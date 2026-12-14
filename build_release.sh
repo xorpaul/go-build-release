@@ -42,8 +42,11 @@ PROJECTNAME=$(git remote get-url origin 2>/dev/null | sed -E 's#/+$##; s#\.git$#
 if [ -z "${PROJECTNAME}" ]; then
 	PROJECTNAME=$(basename "$(pwd -P)")
 fi
-UPX=$(which upx)
 UPX_COMPRESSION_LEVEL=5
+# USE_UPX=false (in .build.cfg or the environment, or NO_UPX=1) skips the UPX compression,
+# e.g. for services whose systemd unit sets MemoryDenyWriteExecute=yes: a UPX binary unpacks itself
+# into writable and executable memory and is killed with SIGSEGV before it starts.
+USE_UPX=${USE_UPX:-true}
 BUILDTIME=$(date -u '+%Y-%m-%d_%H:%M:%S')
 MAIN_PACKAGE=.
 GOPARAMS="-s -w -X main.buildtime=$BUILDTIME -X main.buildversion=${V}"
@@ -65,6 +68,7 @@ if [ -f ".build.cfg" ]; then
 
 	# Source the config file
 	source .build.cfg
+	echo "  USE_UPX: ${USE_UPX}"
 	echo "  Pre-build command: ${PRE_BUILD_CMD:-none}"
 
 	echo "Build configuration:"
@@ -74,6 +78,17 @@ if [ -f ".build.cfg" ]; then
 	echo "  Windows AMD64: $BUILD_WINDOWS"
 else
 	echo "No .build.cfg found, building for all platforms"
+fi
+
+if [ -n "${NO_UPX:-}" ] && [ "${NO_UPX}" != "0" ]; then
+	USE_UPX=false
+fi
+UPX=""
+if [ "${USE_UPX}" = true ]; then
+	UPX=$(command -v upx || true)
+	echo "UPX compression: ${UPX:-upx not found, skipped}"
+else
+	echo "UPX compression: disabled (USE_UPX=false)"
 fi
 
 # Optional PRE_BUILD_CMD from .build.cfg: runs before the tests and the builds, e.g. code generation
