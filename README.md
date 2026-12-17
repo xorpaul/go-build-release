@@ -105,7 +105,7 @@ BUILD_MACOS_AMD64=false
 BUILD_MACOS_ARM64=true
 BUILD_WINDOWS=true
 # optional
-MAIN_PACKAGE=./cmd/server
+MAIN_PACKAGE=./cmd/server            # or MAIN_PACKAGES="./cmd/foo-agent ./cmd/foo-server"
 PRE_BUILD_CMD="make generate"
 ```
 
@@ -128,6 +128,7 @@ BUILD_WINDOWS=false
 - `BUILD_MACOS_ARM64`: macOS Apple Silicon builds  
 - `BUILD_WINDOWS`: Windows AMD64 builds
 - `MAIN_PACKAGE`: package to build (default: the repository root, or the first `main.go` found when the root has no Go files)
+- `MAIN_PACKAGES`: several packages to build into separate binaries from one repository, space-separated, e.g. `MAIN_PACKAGES="./cmd/foo-agent ./cmd/foo-server"`. Each asset is named after the last element of its path (`foo-agent_v1.2.0_linux-amd64`, `foo-server_v1.2.0_linux-amd64`) instead of the project name; `NAME=./cmd/path` sets the name explicitly. All binaries get the same version and build time and are attached to the same release. Do not set `MAIN_PACKAGE` together with it.
 - `PRE_BUILD_CMD`: command run with `bash -c` before the tests and the builds, e.g. code generation whose output is not committed (templ, sqlc, CSS); the release stops if it fails
 - `USE_UPX`: `false` skips the UPX compression (default `true`, used when `upx` is installed). Also settable in the environment, or with `NO_UPX=1 ./go-build-release/build_release.sh`. Turn it off for binaries run by a systemd unit with `MemoryDenyWriteExecute=yes`: a UPX binary unpacks itself into writable and executable memory, which that setting forbids, so the process dies with SIGSEGV (core dump, no output) before it starts.
 
@@ -158,6 +159,13 @@ build/
 ├── projectname_v1.0.0_macos-amd64  
 ├── projectname_v1.0.0_macos-arm64
 └── projectname_v1.0.0_windows-amd64.exe
+```
+
+With `MAIN_PACKAGES` the prefix is the binary name instead, one set per package:
+```
+build/
+├── foo-agent_v1.0.0_linux-amd64
+└── foo-server_v1.0.0_linux-amd64
 ```
 
 ## Environment Variables

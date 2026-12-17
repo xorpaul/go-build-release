@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-rm build/* || true
+mkdir -p build
+rm -f build/*
 
 export CGO_ENABLED=0
 if [ $# -eq 0 ]; then
@@ -70,6 +71,7 @@ if [ -f ".build.cfg" ]; then
 	source .build.cfg
 	echo "  USE_UPX: ${USE_UPX}"
 	echo "  Pre-build command: ${PRE_BUILD_CMD:-none}"
+	echo "  Main packages: ${MAIN_PACKAGES:-${MAIN_PACKAGE}}"
 
 	echo "Build configuration:"
 	echo "  Linux AMD64: $BUILD_LINUX"
@@ -98,11 +100,8 @@ if [ -n "${PRE_BUILD_CMD:-}" ]; then
 	bash -c "${PRE_BUILD_CMD}"
 fi
 
-echo "Starting tests..."
-go test -v ./...
-
 # Auto-detect main package when root has no Go files (cmd/<name>/ project layout)
-if [ "$MAIN_PACKAGE" = "." ] && [ -z "$(ls *.go 2>/dev/null)" ]; then
+if [ -z "${MAIN_PACKAGES:-}" ] && [ "$MAIN_PACKAGE" = "." ] && [ -z "$(ls *.go 2>/dev/null)" ]; then
 	DETECTED=$(find . -maxdepth 4 -name "main.go" -not -path "*/vendor/*" | sort | head -1 | xargs dirname 2>/dev/null || true)
 	if [ -n "$DETECTED" ]; then
 		MAIN_PACKAGE="$DETECTED"
@@ -110,34 +109,73 @@ if [ "$MAIN_PACKAGE" = "." ] && [ -z "$(ls *.go 2>/dev/null)" ]; then
 	fi
 fi
 
-# Build for Linux AMD64
+# What to build: TARGETS holds "<asset prefix>=<package>" pairs. Without MAIN_PACKAGES it is the one
+# MAIN_PACKAGE under the project name, as before. MAIN_PACKAGES (space-separated) builds several binaries of
+# one repository, e.g. "./cmd/foo-agent ./cmd/foo-server": each asset is named after the last element of its
+# package path (foo-agent_<V>_linux-amd64), or after NAME in a "NAME=./cmd/path" entry.
+TARGETS=()
+if [ -n "${MAIN_PACKAGES:-}" ]; then
+	if [ "$MAIN_PACKAGE" != "." ]; then
+		echo "Error: set either MAIN_PACKAGE or MAIN_PACKAGES in .build.cfg, not both" >&2
+		exit 1
+	fi
+	for ENTRY in ${MAIN_PACKAGES}; do
+		if [[ "$ENTRY" == *=* ]]; then
+			TARGET_NAME="${ENTRY%%=*}"
+			TARGET_PKG="${ENTRY#*=}"
+		else
+			TARGET_PKG="$ENTRY"
+			TARGET_NAME=$(basename "${TARGET_PKG%/}")
+		fi
+		if [ -z "$TARGET_NAME" ] || [ "$TARGET_NAME" = "." ] || [ -z "$TARGET_PKG" ]; then
+			echo "Error: MAIN_PACKAGES entry '${ENTRY}' gives no binary name; use NAME=./path" >&2
+			exit 1
+		fi
+		for T in ${TARGETS[@]+"${TARGETS[@]}"}; do
+			if [ "${T%%=*}" = "$TARGET_NAME" ]; then
+				echo "Error: two MAIN_PACKAGES entries build the binary name '${TARGET_NAME}'" >&2
+				exit 1
+			fi
+		done
+		TARGETS+=("${TARGET_NAME}=${TARGET_PKG}")
+	done
+	echo "Main packages: ${TARGETS[*]}"
+else
+	TARGETS+=("${PROJECTNAME}=${MAIN_PACKAGE}")
+fi
+
+echo "Starting tests..."
+go test -v ./...
+
+# build_target <name> <package> <GOOS> <GOARCH> <platform suffix> <compress: true|false>
+build_target() {
+	local OUT="build/${1}_${V}_${5}"
+	env GOOS="$3" GOARCH="$4" go build -ldflags "${GOPARAMS}" -o "${OUT}" "$2"
+	if [ "$6" = true ] && [ ${#UPX} -gt 0 ]; then
+		${UPX} -${UPX_COMPRESSION_LEVEL} "${OUT}"
+	fi
+}
+
+# build_all <label> <GOOS> <GOARCH> <platform suffix> <compress: true|false> builds every target for one platform.
+build_all() {
+	local T
+	for T in "${TARGETS[@]}"; do
+		echo "Building ${T%%=*} for $1..."
+		build_target "${T%%=*}" "${T#*=}" "$2" "$3" "$4" "$5"
+	done
+}
+
 if [ "$BUILD_LINUX" = true ]; then
-	echo "Building for Linux AMD64..."
-	env GOOS=linux GOARCH=amd64 go build -ldflags "${GOPARAMS}" -o build/${PROJECTNAME}_${V}_linux-amd64 ${MAIN_PACKAGE}
-	if [ ${#UPX} -gt 0 ]; then
-		${UPX} -${UPX_COMPRESSION_LEVEL} build/${PROJECTNAME}_${V}_linux-amd64
-	fi
+	build_all "Linux AMD64" linux amd64 linux-amd64 true
 fi
-
-# Build for macOS AMD64
 if [ "$BUILD_MACOS_AMD64" = true ]; then
-	echo "Building for macOS AMD64..."
-	env GOOS=darwin GOARCH=amd64 go build -ldflags "${GOPARAMS}" -o build/${PROJECTNAME}_${V}_macos-amd64 ${MAIN_PACKAGE}
+	build_all "macOS AMD64" darwin amd64 macos-amd64 false
 fi
-
-# Build for macOS ARM64
 if [ "$BUILD_MACOS_ARM64" = true ]; then
-	echo "Building for macOS ARM64..."
-	env GOOS=darwin GOARCH=arm64 go build -ldflags "${GOPARAMS}" -o build/${PROJECTNAME}_${V}_macos-arm64 ${MAIN_PACKAGE}
+	build_all "macOS ARM64" darwin arm64 macos-arm64 false
 fi
-
-# Build for Windows AMD64
 if [ "$BUILD_WINDOWS" = true ]; then
-	echo "Building for Windows AMD64..."
-	env GOOS=windows GOARCH=amd64 go build -ldflags "${GOPARAMS}" -o build/${PROJECTNAME}_${V}_windows-amd64.exe ${MAIN_PACKAGE}
-	if [ ${#UPX} -gt 0 ]; then
-		${UPX} -${UPX_COMPRESSION_LEVEL} build/${PROJECTNAME}_${V}_windows-amd64.exe
-	fi
+	build_all "Windows AMD64" windows amd64 windows-amd64.exe true
 fi
 
 # Function definitions
@@ -192,7 +230,8 @@ create_github_release() {
 	# and gh fails with "no matches found" for an asset glob that matches nothing
 	local ASSETS=()
 	local ASSET
-	for ASSET in ./build/${PROJECTNAME}_*; do
+	# every file in build/: with MAIN_PACKAGES the assets are named after the binaries, not the project
+	for ASSET in ./build/*_"${V}"_*; do
 		if [ -f "$ASSET" ]; then
 			ASSETS+=("$ASSET")
 		fi
